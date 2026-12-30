@@ -310,72 +310,6 @@ pub trait PoseidonBytesHasher {
     fn hash_bytes_le(&mut self, inputs: &[&[u8]]) -> Result<[u8; HASH_LEN], PoseidonError>;
 }
 
-pub trait PoseidonExHasher<F: PrimeField> {
-    /// Calculates a Poseidon hash for the given input of prime fields and
-    /// returns the first `out_len` elements of the final permutation state
-    /// (compatible with circomlib's `PoseidonEx`).
-    ///
-    /// `out_len` must satisfy `1 <= out_len <= width`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use light_poseidon::{Poseidon, PoseidonExHasher};
-    /// use ark_bn254::Fr;
-    ///
-    /// let mut poseidon = Poseidon::<Fr>::new_circom(2).unwrap();
-    /// let hashes = poseidon.hash_ex(&[Fr::from(1u64), Fr::from(2u64)], 2).unwrap();
-    /// assert_eq!(hashes.len(), 2);
-    /// ```
-    fn hash_ex(&mut self, inputs: &[F], out_len: usize) -> Result<Vec<F>, PoseidonError>;
-}
-
-pub trait PoseidonExBytesHasher {
-    /// Calculates a Poseidon hash for the given input of big-endian byte slices
-    /// and returns the first `out_len` elements of the final permutation state
-    /// as big-endian byte arrays (compatible with circomlib's `PoseidonEx`).
-    ///
-    /// `out_len` must satisfy `1 <= out_len <= width`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use light_poseidon::{Poseidon, PoseidonExBytesHasher};
-    /// use ark_bn254::Fr;
-    ///
-    /// let mut poseidon = Poseidon::<Fr>::new_circom(2).unwrap();
-    /// let hashes = poseidon.hash_bytes_be_ex(&[&[1u8; 32], &[2u8; 32]], 2).unwrap();
-    /// assert_eq!(hashes.len(), 2);
-    /// ```
-    fn hash_bytes_be_ex(
-        &mut self,
-        inputs: &[&[u8]],
-        out_len: usize,
-    ) -> Result<Vec<[u8; HASH_LEN]>, PoseidonError>;
-
-    /// Calculates a Poseidon hash for the given input of little-endian byte
-    /// slices and returns the first `out_len` elements of the final permutation
-    /// state as little-endian byte arrays (compatible with circomlib's `PoseidonEx`).
-    ///
-    /// `out_len` must satisfy `1 <= out_len <= width`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use light_poseidon::{Poseidon, PoseidonExBytesHasher};
-    /// use ark_bn254::Fr;
-    ///
-    /// let mut poseidon = Poseidon::<Fr>::new_circom(2).unwrap();
-    /// let hashes = poseidon.hash_bytes_le_ex(&[&[1u8; 32], &[2u8; 32]], 2).unwrap();
-    /// assert_eq!(hashes.len(), 2);
-    /// ```
-    fn hash_bytes_le_ex(
-        &mut self,
-        inputs: &[&[u8]],
-        out_len: usize,
-    ) -> Result<Vec<[u8; HASH_LEN]>, PoseidonError>;
-}
-
 /// A stateful sponge performing Poseidon hash computation.
 pub struct Poseidon<F: PrimeField> {
     params: PoseidonParameters<F>,
@@ -392,7 +326,7 @@ impl<F: PrimeField> Poseidon<F> {
         Self::with_domain_tag(params, F::zero())
     }
 
-    pub fn with_domain_tag(params: PoseidonParameters<F>, domain_tag: F) -> Self {
+    fn with_domain_tag(params: PoseidonParameters<F>, domain_tag: F) -> Self {
         let width = params.width;
         Self {
             domain_tag,
@@ -454,6 +388,39 @@ impl<F: PrimeField> Poseidon<F> {
     }
 }
 
+macro_rules! impl_hash_bytes_ex {
+    ($fn_name:ident, $bytes_to_prime_field_element_fn:ident, $to_bytes_fn:ident, $doc:literal) => {
+        #[doc = $doc]
+        pub fn $fn_name(
+            &mut self,
+            inputs: &[&[u8]],
+            out_len: usize,
+        ) -> Result<Vec<[u8; HASH_LEN]>, PoseidonError> {
+            let inputs: Result<Vec<_>, _> = inputs
+                .iter()
+                .map(|input| validate_bytes_length::<F>(input))
+                .collect();
+            let inputs = inputs?;
+            let inputs: Result<Vec<_>, _> = inputs
+                .iter()
+                .map(|input| $bytes_to_prime_field_element_fn(input))
+                .collect();
+            let inputs = inputs?;
+            let hashes = self.hash_ex(&inputs, out_len)?;
+
+            hashes
+                .into_iter()
+                .map(|hash| {
+                    hash.into_bigint()
+                        .$to_bytes_fn()
+                        .try_into()
+                        .map_err(|_| PoseidonError::VecToArray)
+                })
+                .collect()
+        }
+    };
+}
+
 impl<F: PrimeField> Poseidon<F> {
     fn permute(&mut self, inputs: &[F]) -> Result<(), PoseidonError> {
         if inputs.len() != self.params.width - 1 {
@@ -495,19 +462,24 @@ impl<F: PrimeField> Poseidon<F> {
 
         Ok(())
     }
-}
 
-impl<F: PrimeField> PoseidonHasher<F> for Poseidon<F> {
-    fn hash(&mut self, inputs: &[F]) -> Result<F, PoseidonError> {
-        self.permute(inputs)?;
-        let result = self.state[0];
-        self.state.clear();
-        Ok(result)
-    }
-}
-
-impl<F: PrimeField> PoseidonExHasher<F> for Poseidon<F> {
-    fn hash_ex(&mut self, inputs: &[F], out_len: usize) -> Result<Vec<F>, PoseidonError> {
+    /// Calculates a Poseidon hash for the given input of prime fields and
+    /// returns the first `out_len` elements of the final permutation state
+    /// (compatible with circomlib's `PoseidonEx`).
+    ///
+    /// `out_len` must satisfy `1 <= out_len <= width`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use light_poseidon::Poseidon;
+    /// use ark_bn254::Fr;
+    ///
+    /// let mut poseidon = Poseidon::<Fr>::new_circom(2).unwrap();
+    /// let hashes = poseidon.hash_ex(&[Fr::from(1u64), Fr::from(2u64)], 2).unwrap();
+    /// assert_eq!(hashes.len(), 2);
+    /// ```
+    pub fn hash_ex(&mut self, inputs: &[F], out_len: usize) -> Result<Vec<F>, PoseidonError> {
         if out_len == 0 || out_len > self.params.width {
             return Err(PoseidonError::InvalidNumberOfOutputs {
                 outputs: out_len,
@@ -517,6 +489,29 @@ impl<F: PrimeField> PoseidonExHasher<F> for Poseidon<F> {
 
         self.permute(inputs)?;
         let result = self.state[..out_len].to_vec();
+        self.state.clear();
+        Ok(result)
+    }
+
+    impl_hash_bytes_ex!(
+        hash_bytes_be_ex,
+        bytes_to_prime_field_element_be,
+        to_bytes_be,
+        "Calculates a Poseidon hash for big-endian byte slices and returns the first `out_len` elements of the final permutation state as big-endian byte arrays (compatible with circomlib's `PoseidonEx`)."
+    );
+
+    impl_hash_bytes_ex!(
+        hash_bytes_le_ex,
+        bytes_to_prime_field_element_le,
+        to_bytes_le,
+        "Calculates a Poseidon hash for little-endian byte slices and returns the first `out_len` elements of the final permutation state as little-endian byte arrays (compatible with circomlib's `PoseidonEx`)."
+    );
+}
+
+impl<F: PrimeField> PoseidonHasher<F> for Poseidon<F> {
+    fn hash(&mut self, inputs: &[F]) -> Result<F, PoseidonError> {
+        self.permute(inputs)?;
+        let result = self.state[0];
         self.state.clear();
         Ok(result)
     }
@@ -548,51 +543,6 @@ macro_rules! impl_hash_bytes {
 impl<F: PrimeField> PoseidonBytesHasher for Poseidon<F> {
     impl_hash_bytes!(hash_bytes_le, bytes_to_prime_field_element_le, to_bytes_le);
     impl_hash_bytes!(hash_bytes_be, bytes_to_prime_field_element_be, to_bytes_be);
-}
-
-macro_rules! impl_hash_bytes_ex {
-    ($fn_name:ident, $bytes_to_prime_field_element_fn:ident, $to_bytes_fn:ident) => {
-        fn $fn_name(
-            &mut self,
-            inputs: &[&[u8]],
-            out_len: usize,
-        ) -> Result<Vec<[u8; HASH_LEN]>, PoseidonError> {
-            let inputs: Result<Vec<_>, _> = inputs
-                .iter()
-                .map(|input| validate_bytes_length::<F>(input))
-                .collect();
-            let inputs = inputs?;
-            let inputs: Result<Vec<_>, _> = inputs
-                .iter()
-                .map(|input| $bytes_to_prime_field_element_fn(input))
-                .collect();
-            let inputs = inputs?;
-            let hashes = self.hash_ex(&inputs, out_len)?;
-
-            hashes
-                .into_iter()
-                .map(|hash| {
-                    hash.into_bigint()
-                        .$to_bytes_fn()
-                        .try_into()
-                        .map_err(|_| PoseidonError::VecToArray)
-                })
-                .collect()
-        }
-    };
-}
-
-impl<F: PrimeField> PoseidonExBytesHasher for Poseidon<F> {
-    impl_hash_bytes_ex!(
-        hash_bytes_le_ex,
-        bytes_to_prime_field_element_le,
-        to_bytes_le
-    );
-    impl_hash_bytes_ex!(
-        hash_bytes_be_ex,
-        bytes_to_prime_field_element_be,
-        to_bytes_be
-    );
 }
 
 /// Checks whether a slice of bytes is not empty or its length does not exceed

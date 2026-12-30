@@ -875,8 +875,6 @@ fn test_poseidon_bn254_padding_collision_le() {
 
 #[test]
 fn test_poseidon_ex_circomlibjs_reference_vectors() {
-    use light_poseidon::{PoseidonExBytesHasher, PoseidonExHasher};
-
     // Reference vectors generated with circomlibjs (buildPoseidonReference & buildPoseidonOpt, curve "bn128").
     let cases: &[(&[u64], u64, usize, &[&str])] = &[
         (
@@ -1014,8 +1012,6 @@ fn test_poseidon_ex_circomlibjs_reference_vectors() {
 
 #[test]
 fn test_poseidon_ex_errors_and_reuse() {
-    use light_poseidon::{PoseidonExBytesHasher, PoseidonExHasher};
-
     let mut hasher = Poseidon::<Fr>::new_circom(2).unwrap();
     let inputs = [Fr::from(1u64), Fr::from(2u64)];
 
