@@ -872,3 +872,196 @@ fn test_poseidon_bn254_padding_collision_le() {
         }
     }
 }
+
+#[test]
+fn test_poseidon_ex_circomlibjs_reference_vectors() {
+    use light_poseidon::{PoseidonExBytesHasher, PoseidonExHasher};
+
+    // Reference vectors generated with circomlibjs (buildPoseidonReference & buildPoseidonOpt, curve "bn128").
+    let cases: &[(&[u64], u64, usize, &[&str])] = &[
+        (
+            &[1, 2],
+            0,
+            3,
+            &[
+                "115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a",
+                "0fca49b798923ab0239de1c9e7a4a9a2210312b6a2f616d18b5a87f9b628ae29",
+                "0e7ae82e40091e63cbd4f16a6d16310b3729d4b6e138fcf54110e2867045a30c",
+            ],
+        ),
+        (
+            &[1, 2],
+            0,
+            2,
+            &[
+                "115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a",
+                "0fca49b798923ab0239de1c9e7a4a9a2210312b6a2f616d18b5a87f9b628ae29",
+            ],
+        ),
+        (
+            &[1, 2],
+            0,
+            1,
+            &["115cc0f5e7d690413df64c6b9662e9cf2a3617f2743245519e19607a4417189a"],
+        ),
+        (
+            &[1],
+            0,
+            2,
+            &[
+                "29176100eaa962bdc1fe6c654d6a3c130e96a4d1168b33848b897dc502820133",
+                "112a4f9241e384b0ede4655e6d2bbf7ebd9595775de9e7536df87cd487852fc4",
+            ],
+        ),
+        (
+            &[1, 2],
+            42,
+            3,
+            &[
+                "12214d8cd1d6290e934f6cb4a10cbe5ece4d901db9dbda65d80a65e68b7710e2",
+                "00f8fee50d22f7ad2be3475ef5d3e54189bbf5e1b7341a7214c586ad004fa41a",
+                "1916d67e047afcd6768669367d3a3e92c042d3c67580e9650f82aaebeefe5fb8",
+            ],
+        ),
+        (
+            &[10, 20, 30],
+            7,
+            4,
+            &[
+                "1ec9c7d50d173dcbe353a777dac1790797a796cc34999ec3e38b9b3d972a26be",
+                "218b30aa1aeff14437504ec3b89dd5cc78dd9ea372413af5e338fa01f793d631",
+                "029310a9301a2219f4e776610f0719f852b72d9b64bc42da80dc33313a103419",
+                "2b95860fda340e63647b236f0cf045f4248e4aa1a99cabb32dbe73a2b8579e27",
+            ],
+        ),
+        (
+            &[1, 2, 3, 4, 5],
+            0,
+            6,
+            &[
+                "0dab9449e4a1398a15224c0b15a49d598b2174d305a316c918125f8feeb123c0",
+                "05cf88c465d1f87a273fed9f778b64367d3b32e45f274c03b4f441940f6d2db9",
+                "2c6c70449c91e046669977a3bf21021976db909b35843833babfbcba4937a2b3",
+                "2cabceb63c5f917cc45d3fcbad6733b8d42e2a2a12e1aeb4e3eb8fb6f3d2ca40",
+                "21ea1279294dbc9a32bc13827d052ce939d5397b4cb7b19e2ead087f41cfdfd7",
+                "208adf8d7f4ac061f00db710aef42f3b2f13176de26674b0a5f4436b883db6bc",
+            ],
+        ),
+        (
+            &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            0,
+            13,
+            &[
+                "058814945232937db248a01e7cc55b3d681cc08702c8168494e856c1ef7693b5",
+                "15ebbcb5a7b5633fc41e44ad68f6ff71db704f90e90475d0323f7f31ae372a8a",
+                "18322ee21c6c451d7ba0c6016962b39a58c2e360c29fa202d093156ff0bbcda4",
+                "26af967f8e94fab0f0979b103bc07dda7476facd00bcdb1911a6386b4072e6f6",
+                "1d0d26b886f6408b2fab0106aa9b23ea53f7071ddd135a6b71e51c2166558516",
+                "0ea889f5588f04eff2026325d9e4808330440a620a5f6121b12d6d980bbed9b8",
+                "10ab08b962a60a2af872a0380ca8bfe8f29bc5d43634e6f3cedce56a4940a892",
+                "0f81b92afcfc2c28579f471ed063d98de7189f94847bcccab01904ed7fafd313",
+                "014035e355d460c3945e5515276692ccbadb6accc02410eb362c52edafd594e4",
+                "21e817f8920b070e7f536e0855731ada6d31c029f51a9eea4ebac58abcf92769",
+                "154c981d4646eba83e0eb99f490ce733fdf5527e04fbf07fccfd80e57defb7c8",
+                "1c5762d6835ec79f8aab00fed30536ab4cb50727a5ce4b710d7804b8fbcaedd7",
+                "1a6df4eadbafbed2a14f78606ca1326f4bef58a348cffc2a0e8c050dab9cff94",
+            ],
+        ),
+    ];
+
+    for (raw_inputs, init_state, out_len, expected_hex) in cases {
+        let mut hasher =
+            Poseidon::<Fr>::with_domain_tag_circom(raw_inputs.len(), Fr::from(*init_state))
+                .unwrap();
+        let inputs: Vec<Fr> = raw_inputs.iter().map(|&x| Fr::from(x)).collect();
+
+        let outputs = hasher.hash_ex(&inputs, *out_len).unwrap();
+        assert_eq!(outputs.len(), *out_len);
+        for (out, exp_hex) in outputs.iter().zip(expected_hex.iter()) {
+            assert_eq!(hex::encode(out.into_bigint().to_bytes_be()), *exp_hex);
+        }
+
+        // First output must match single-output hash()
+        let single = hasher.hash(&inputs).unwrap();
+        assert_eq!(outputs[0], single);
+
+        // Verify BE and LE byte APIs
+        let inputs_be: Vec<Vec<u8>> = inputs
+            .iter()
+            .map(|x| x.into_bigint().to_bytes_be())
+            .collect();
+        let inputs_be_refs: Vec<&[u8]> = inputs_be.iter().map(|v| v.as_slice()).collect();
+        let bytes_be = hasher.hash_bytes_be_ex(&inputs_be_refs, *out_len).unwrap();
+        assert_eq!(bytes_be.len(), *out_len);
+        for (b, exp_hex) in bytes_be.iter().zip(expected_hex.iter()) {
+            assert_eq!(hex::encode(b), *exp_hex);
+        }
+
+        let inputs_le: Vec<Vec<u8>> = inputs
+            .iter()
+            .map(|x| x.into_bigint().to_bytes_le())
+            .collect();
+        let inputs_le_refs: Vec<&[u8]> = inputs_le.iter().map(|v| v.as_slice()).collect();
+        let bytes_le = hasher.hash_bytes_le_ex(&inputs_le_refs, *out_len).unwrap();
+        assert_eq!(bytes_le.len(), *out_len);
+        for (be, le) in bytes_be.iter().zip(bytes_le.iter()) {
+            let mut rev = *le;
+            rev.reverse();
+            assert_eq!(*be, rev);
+        }
+    }
+}
+
+#[test]
+fn test_poseidon_ex_errors_and_reuse() {
+    use light_poseidon::{PoseidonExBytesHasher, PoseidonExHasher};
+
+    let mut hasher = Poseidon::<Fr>::new_circom(2).unwrap();
+    let inputs = [Fr::from(1u64), Fr::from(2u64)];
+
+    // out_len == 0 is invalid
+    assert_eq!(
+        hasher.hash_ex(&inputs, 0),
+        Err(PoseidonError::InvalidNumberOfOutputs {
+            outputs: 0,
+            max_limit: 3,
+        })
+    );
+    // out_len > width (3) is invalid
+    assert_eq!(
+        hasher.hash_ex(&inputs, 4),
+        Err(PoseidonError::InvalidNumberOfOutputs {
+            outputs: 4,
+            max_limit: 3,
+        })
+    );
+    // Bytes API rejects invalid out_len as well
+    assert_eq!(
+        hasher.hash_bytes_be_ex(&[&[1u8; 32], &[2u8; 32]], 0),
+        Err(PoseidonError::InvalidNumberOfOutputs {
+            outputs: 0,
+            max_limit: 3,
+        })
+    );
+    assert_eq!(
+        hasher.hash_bytes_le_ex(&[&[1u8; 32], &[2u8; 32]], 4),
+        Err(PoseidonError::InvalidNumberOfOutputs {
+            outputs: 4,
+            max_limit: 3,
+        })
+    );
+    // Wrong input count is rejected
+    assert_eq!(
+        hasher.hash_ex(&[Fr::from(1u64)], 2),
+        Err(PoseidonError::InvalidNumberOfInputs {
+            inputs: 1,
+            max_limit: 2,
+            width: 3,
+        })
+    );
+
+    // Hasher remains cleanly reusable after errors and repeated calls
+    let first = hasher.hash_ex(&inputs, 3).unwrap();
+    let second = hasher.hash_ex(&inputs, 3).unwrap();
+    assert_eq!(first, second);
+}
